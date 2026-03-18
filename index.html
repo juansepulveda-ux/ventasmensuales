@@ -1,0 +1,577 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ventas por mes</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#ffffff; --border:#dfe3eb; --text:#1f2937;
+      --muted:#6b7280; --accent:#2563eb;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text)}
+    h1{margin:0 0 6px 0;font-size:28px}
+    .sub{color:var(--muted);margin-bottom:18px}
+    .grid{display:grid;grid-template-columns:330px 1fr;gap:18px;align-items:start}
+    .card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .section-title{margin:0 0 12px 0;font-size:15px;font-weight:700}
+    .field{margin-bottom:12px}
+    label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
+    input[type="file"],select,button{width:100%;font-size:14px}
+    select{padding:9px 10px;border:1px solid #cfd6e3;border-radius:10px;background:#fff}
+    select[multiple]{height:190px}
+    input[type="file"]{padding:8px 0}
+    button{padding:10px 12px;border:1px solid #cfd6e3;border-radius:10px;background:#fff;cursor:pointer;font-weight:600}
+    button.primary{background:var(--accent);color:white;border-color:var(--accent)}
+    button.secondary{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+    button.ghost{background:#f8fafc}
+    .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+    .topbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+    .topbar button{width:auto}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+    .stat{border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:#fbfcfe}
+    .stat .k{font-size:12px;color:var(--muted);margin-bottom:4px}
+    .stat .v{font-size:18px;font-weight:700}
+    .note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.35}
+    .warn,.ok{padding:10px 12px;border-radius:10px;margin-bottom:12px;display:none}
+    .warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
+    .ok{background:#ecfeff;border:1px solid #a5f3fc;color:#155e75}
+    .table-wrap{overflow:auto;border:1px solid var(--border);border-radius:12px;background:#fff}
+    table{width:100%;border-collapse:collapse;min-width:700px}
+    th,td{border-bottom:1px solid #eef2f7;padding:8px 10px;text-align:right;white-space:nowrap;font-size:13px}
+    th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}
+    thead th{background:#f8fafc;font-weight:700;position:sticky;top:0;z-index:2}
+    thead th:first-child{z-index:3}
+    tbody tr.total-row td{font-weight:700;background:#f8fafc}
+    canvas{max-height:420px}
+    @media (max-width:1100px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+  <h1>Ventas por mes</h1>
+  <div class="sub">Versión simple y confiable para tu Excel. No elimina ventas y solo usa la hoja que elijas explícitamente.</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2 class="section-title">Carga y filtros</h2>
+
+      <div class="field">
+        <label for="fileInput">Archivo Excel o CSV</label>
+        <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+      </div>
+
+      <div class="field">
+        <label for="sheetSelect">Hoja</label>
+        <select id="sheetSelect" disabled>
+          <option value="">Primero carga un archivo</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="metricSelect">Métrica</label>
+        <select id="metricSelect">
+          <option value="Monto">Monto</option>
+          <option value="Items">Items</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="branchSelect">Sucursales</label>
+        <select id="branchSelect" multiple></select>
+        <div class="btn-row">
+          <button id="allBranchesBtn" class="ghost" type="button">Todas</button>
+          <button id="noneBranchesBtn" class="ghost" type="button">Ninguna</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="groupSelect">Grupo para excel</label>
+        <select id="groupSelect" multiple></select>
+        <div class="btn-row">
+          <button id="allGroupsBtn" class="ghost" type="button">Todos</button>
+          <button id="noneGroupsBtn" class="ghost" type="button">Ninguno</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <button id="applyBtn" class="primary" type="button">Actualizar</button>
+      </div>
+
+      <div class="note">
+        Esta página no elimina ventas “duplicadas”. Cada fila válida se cuenta.
+        Para evitar inflar meses, carga un solo archivo y elige la hoja correcta.
+      </div>
+    </div>
+
+    <div>
+      <div id="warnBox" class="warn"></div>
+      <div id="okBox" class="ok"></div>
+
+      <div class="card">
+        <div class="topbar">
+          <button id="copyBtn" class="secondary" type="button">Copiar para Excel</button>
+          <button id="csvBtn" class="secondary" type="button">Descargar CSV</button>
+          <button id="xlsxBtn" class="secondary" type="button">Descargar XLSX</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="k">Archivo</div><div class="v" id="fileStat">—</div></div>
+          <div class="stat"><div class="k">Filas válidas filtradas</div><div class="v" id="rowsStat">0</div></div>
+          <div class="stat"><div class="k">Total filtrado</div><div class="v" id="totalStat">$ 0</div></div>
+          <div class="stat"><div class="k">Años en gráfico</div><div class="v" id="yearsStat">0</div></div>
+        </div>
+
+        <canvas id="chart"></canvas>
+      </div>
+
+      <div class="card" style="margin-top:18px;">
+        <h2 class="section-title">Tabla mensual</h2>
+        <div class="note" style="margin-bottom:10px;">
+          La columna <strong>Filas</strong> muestra cuántas ventas se contaron en cada mes, para auditar si un mes se ve raro.
+        </div>
+        <div class="table-wrap">
+          <table id="resultTable">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const MONTHS = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const fileInput = document.getElementById('fileInput');
+  const sheetSelect = document.getElementById('sheetSelect');
+  const metricSelect = document.getElementById('metricSelect');
+  const branchSelect = document.getElementById('branchSelect');
+  const groupSelect = document.getElementById('groupSelect');
+  const applyBtn = document.getElementById('applyBtn');
+  const allBranchesBtn = document.getElementById('allBranchesBtn');
+  const noneBranchesBtn = document.getElementById('noneBranchesBtn');
+  const allGroupsBtn = document.getElementById('allGroupsBtn');
+  const noneGroupsBtn = document.getElementById('noneGroupsBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const csvBtn = document.getElementById('csvBtn');
+  const xlsxBtn = document.getElementById('xlsxBtn');
+  const warnBox = document.getElementById('warnBox');
+  const okBox = document.getElementById('okBox');
+  const fileStat = document.getElementById('fileStat');
+  const rowsStat = document.getElementById('rowsStat');
+  const totalStat = document.getElementById('totalStat');
+  const yearsStat = document.getElementById('yearsStat');
+  const resultTable = document.getElementById('resultTable');
+  const thead = resultTable.querySelector('thead');
+  const tbody = resultTable.querySelector('tbody');
+
+  let workbook = null;
+  let currentFileName = '';
+  let currentRows = [];
+  let currentOutput = { headers: [], rows: [] };
+  let chart = null;
+
+  function normalizeText(s){
+    return String(s ?? '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+      .replace(/\s+/g,' ')
+      .trim().toLowerCase();
+  }
+
+  function showWarn(msg){
+    warnBox.style.display = msg ? 'block' : 'none';
+    warnBox.textContent = msg || '';
+  }
+
+  function showOk(msg){
+    okBox.style.display = msg ? 'block' : 'none';
+    okBox.textContent = msg || '';
+  }
+
+  function clearMessages(){
+    showWarn('');
+    showOk('');
+  }
+
+  function setOptions(select, items){
+    select.innerHTML = '';
+    items.forEach(item => {
+      const opt = document.createElement('option');
+      opt.value = item;
+      opt.textContent = item;
+      select.appendChild(opt);
+    });
+    for (const opt of select.options) opt.selected = true;
+  }
+
+  function getSelectedValues(select){
+    return Array.from(select.selectedOptions).map(o => o.value);
+  }
+
+  function selectAll(select, yes){
+    for (const opt of select.options) opt.selected = yes;
+  }
+
+  function detectColumn(headers, candidates){
+    const normalized = headers.map(h => ({ raw: h, norm: normalizeText(h) }));
+    for (const c of candidates){
+      const target = normalizeText(c);
+      const exact = normalized.find(h => h.norm === target);
+      if (exact) return exact.raw;
+    }
+    for (const c of candidates){
+      const target = normalizeText(c);
+      const contains = normalized.find(h => h.norm.includes(target) || target.includes(h.norm));
+      if (contains) return contains.raw;
+    }
+    return null;
+  }
+
+  function excelDateToJSDate(serial){
+    const parsed = XLSX.SSF.parse_date_code(serial);
+    if (!parsed) return null;
+    return new Date(parsed.y, parsed.m - 1, parsed.d);
+  }
+
+  function parseDate(value){
+    if (value == null || value === '') return null;
+    if (value instanceof Date && !isNaN(value)) return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    if (typeof value === 'number'){
+      const d = excelDateToJSDate(value);
+      if (d && !isNaN(d)) return d;
+    }
+    const s = String(value).trim();
+    if (!s) return null;
+
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+
+    m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+
+    const fallback = new Date(s);
+    if (!isNaN(fallback)) return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+    return null;
+  }
+
+  function parseMoney(value){
+    if (value == null || value === '') return NaN;
+    if (typeof value === 'number' && isFinite(value)) return Number(value);
+    const s = String(value).trim();
+    if (!s) return NaN;
+    const digits = s.replace(/[^\d\-]/g,'');
+    if (!digits || digits === '-') return NaN;
+    return Number(digits);
+  }
+
+  function fmtInt(n){
+    return Math.round(Number(n || 0)).toLocaleString('es-CL');
+  }
+
+  function fmtMoney(n){
+    return '$ ' + fmtInt(n);
+  }
+
+  function metricFormatter(metric, value){
+    return metric === 'Monto' ? fmtMoney(value) : fmtInt(value);
+  }
+
+  function readSheetRows(sheetName){
+    clearMessages();
+    currentRows = [];
+    if (!workbook || !sheetName || !workbook.Sheets[sheetName]) return;
+
+    const ws = workbook.Sheets[sheetName];
+    const json = XLSX.utils.sheet_to_json(ws, { defval:'', raw:true });
+    if (!json.length){
+      showWarn('La hoja seleccionada no tiene filas.');
+      updateUIAfterParse();
+      return;
+    }
+
+    const headers = Object.keys(json[0]);
+    const dateCol = detectColumn(headers, ['Fecha de creación','Fecha','Fecha creacion']);
+    const priceCol = detectColumn(headers, ['Precio']);
+    const branchCol = detectColumn(headers, ['Sucursal']);
+    const groupCol = detectColumn(headers, ['Grupo para excel']);
+
+    if (!dateCol || !priceCol || !branchCol || !groupCol){
+      showWarn('No encontré una o más columnas requeridas: Fecha de creación, Precio, Sucursal, Grupo para excel.');
+      updateUIAfterParse();
+      return;
+    }
+
+    let invalidRows = 0;
+    json.forEach((row, idx) => {
+      const fecha = parseDate(row[dateCol]);
+      const precio = parseMoney(row[priceCol]);
+      const sucursal = String(row[branchCol] ?? '').trim();
+      const grupo = String(row[groupCol] ?? '').trim();
+      if (!fecha || !isFinite(precio) || !sucursal || !grupo){
+        invalidRows++;
+        return;
+      }
+      currentRows.push({
+        _rowNumber: idx + 2,
+        fecha,
+        precio,
+        sucursal,
+        grupo,
+        year: fecha.getFullYear(),
+        month: fecha.getMonth() + 1
+      });
+    });
+
+    const branches = Array.from(new Set(currentRows.map(r => r.sucursal))).sort((a,b)=>a.localeCompare(b,'es'));
+    const groups = Array.from(new Set(currentRows.map(r => r.grupo))).sort((a,b)=>a.localeCompare(b,'es'));
+
+    setOptions(branchSelect, branches);
+    setOptions(groupSelect, groups);
+    updateUIAfterParse();
+
+    if (invalidRows > 0){
+      showWarn(`Se omitieron ${fmtInt(invalidRows)} fila(s) inválidas por fecha, precio, sucursal o grupo vacío.`);
+    } else {
+      showOk(`Se cargaron ${fmtInt(currentRows.length)} fila(s) válidas desde la hoja "${sheetName}".`);
+    }
+  }
+
+  function updateUIAfterParse(){
+    fileStat.textContent = currentFileName || '—';
+    applyFiltersAndRender();
+  }
+
+  function buildAggregation(filteredRows, metric){
+    const years = Array.from(new Set(filteredRows.map(r => r.year))).sort((a,b)=>a-b);
+    const totals = {};
+    const counts = {};
+    years.forEach(y => {
+      totals[y] = Array(12).fill(0);
+      counts[y] = Array(12).fill(0);
+    });
+
+    filteredRows.forEach(r => {
+      const y = r.year, m = r.month - 1;
+      counts[y][m] += 1;
+      totals[y][m] += (metric === 'Monto' ? r.precio : 1);
+    });
+
+    return { years, totals, counts };
+  }
+
+  function renderChart(agg, metric){
+    const ctx = document.getElementById('chart');
+    if (chart) chart.destroy();
+
+    const datasets = agg.years.map((year) => ({
+      label: String(year),
+      data: agg.totals[year],
+      borderWidth: 2,
+      tension: 0.15,
+      fill: false
+    }));
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: MONTHS, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: true,
+        plugins: {
+          legend: { position: 'top' },
+          title: { display: true, text: metric === 'Monto' ? 'Ventas por mes (Monto)' : 'Ventas por mes (Items)' },
+          tooltip: {
+            callbacks: {
+              label: function(context){
+                const year = Number(context.dataset.label);
+                const monthIdx = context.dataIndex;
+                const total = agg.totals[year][monthIdx];
+                const rows = agg.counts[year][monthIdx];
+                return [`${context.dataset.label}: ${metricFormatter(metric, total)}`, `Filas: ${fmtInt(rows)}`];
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function(value){
+                return metric === 'Monto' ? fmtMoney(value) : fmtInt(value);
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  function renderTable(agg, metric){
+    const headers = ['Mes'];
+    agg.years.forEach(year => {
+      headers.push(`${year} ${metric}`);
+      headers.push(`${year} Filas`);
+    });
+
+    const rows = [];
+    for (let month = 0; month < 12; month++){
+      const row = [MONTHS[month]];
+      agg.years.forEach(year => {
+        row.push(metricFormatter(metric, agg.totals[year][month]));
+        row.push(fmtInt(agg.counts[year][month]));
+      });
+      rows.push(row);
+    }
+
+    const totalRow = ['TOTAL'];
+    agg.years.forEach(year => {
+      const total = agg.totals[year].reduce((a,b)=>a+b,0);
+      const count = agg.counts[year].reduce((a,b)=>a+b,0);
+      totalRow.push(metricFormatter(metric, total));
+      totalRow.push(fmtInt(count));
+    });
+    rows.push(totalRow);
+
+    currentOutput = { headers, rows };
+
+    thead.innerHTML = '';
+    tbody.innerHTML = '';
+
+    const trh = document.createElement('tr');
+    headers.forEach(h => {
+      const th = document.createElement('th');
+      th.textContent = h;
+      trh.appendChild(th);
+    });
+    thead.appendChild(trh);
+
+    rows.forEach((row, idx) => {
+      const tr = document.createElement('tr');
+      if (idx === rows.length - 1) tr.className = 'total-row';
+      row.forEach(cell => {
+        const td = document.createElement('td');
+        td.textContent = cell;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function applyFiltersAndRender(){
+    const metric = metricSelect.value;
+    const selectedBranches = getSelectedValues(branchSelect);
+    const selectedGroups = getSelectedValues(groupSelect);
+
+    const filtered = currentRows.filter(r =>
+      (selectedBranches.length === 0 || selectedBranches.includes(r.sucursal)) &&
+      (selectedGroups.length === 0 || selectedGroups.includes(r.grupo))
+    );
+
+    const agg = buildAggregation(filtered, metric);
+    renderChart(agg, metric);
+    renderTable(agg, metric);
+
+    rowsStat.textContent = fmtInt(filtered.length);
+    yearsStat.textContent = fmtInt(agg.years.length);
+    const grandTotal = filtered.reduce((acc, r) => acc + (metric === 'Monto' ? r.precio : 1), 0);
+    totalStat.textContent = metricFormatter(metric, grandTotal);
+  }
+
+  function toTSV(headers, rows){
+    return [headers, ...rows].map(r => r.join('\t')).join('\n');
+  }
+
+  function toCSV(headers, rows){
+    const esc = (v) => {
+      const s = String(v ?? '');
+      if (/[",;\n]/.test(s)) return '"' + s.replace(/"/g,'""') + '"';
+      return s;
+    };
+    return [headers, ...rows].map(r => r.map(esc).join(';')).join('\n');
+  }
+
+  function downloadBlob(name, content, type){
+    const blob = new Blob([content], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  fileInput.addEventListener('change', async (e) => {
+    clearMessages();
+    const file = e.target.files?.[0];
+    if (!file) return;
+    currentFileName = file.name;
+    try{
+      const data = await file.arrayBuffer();
+      workbook = XLSX.read(data, { type:'array' });
+      sheetSelect.disabled = false;
+      sheetSelect.innerHTML = '';
+      workbook.SheetNames.forEach((name, idx) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        if (idx === 0) opt.selected = true;
+        sheetSelect.appendChild(opt);
+      });
+      readSheetRows(sheetSelect.value);
+    }catch(err){
+      workbook = null;
+      currentRows = [];
+      sheetSelect.innerHTML = '<option value="">Error al leer archivo</option>';
+      sheetSelect.disabled = true;
+      showWarn('No se pudo leer el archivo.');
+      updateUIAfterParse();
+    }
+  });
+
+  sheetSelect.addEventListener('change', () => readSheetRows(sheetSelect.value));
+  metricSelect.addEventListener('change', applyFiltersAndRender);
+  applyBtn.addEventListener('click', applyFiltersAndRender);
+  allBranchesBtn.addEventListener('click', () => { selectAll(branchSelect, true); applyFiltersAndRender(); });
+  noneBranchesBtn.addEventListener('click', () => { selectAll(branchSelect, false); applyFiltersAndRender(); });
+  allGroupsBtn.addEventListener('click', () => { selectAll(groupSelect, true); applyFiltersAndRender(); });
+  noneGroupsBtn.addEventListener('click', () => { selectAll(groupSelect, false); applyFiltersAndRender(); });
+  branchSelect.addEventListener('change', applyFiltersAndRender);
+  groupSelect.addEventListener('change', applyFiltersAndRender);
+
+  copyBtn.addEventListener('click', async () => {
+    const txt = toTSV(currentOutput.headers, currentOutput.rows);
+    try{
+      await navigator.clipboard.writeText(txt);
+      showOk('Tabla copiada al portapapeles para pegar en Excel.');
+      showWarn('');
+    }catch{
+      showWarn('No se pudo copiar al portapapeles.');
+    }
+  });
+
+  csvBtn.addEventListener('click', () => {
+    const csv = toCSV(currentOutput.headers, currentOutput.rows);
+    downloadBlob('ventas_por_mes.csv', csv, 'text/csv;charset=utf-8;');
+  });
+
+  xlsxBtn.addEventListener('click', () => {
+    const data = [currentOutput.headers, ...currentOutput.rows];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Ventas por mes');
+    XLSX.writeFile(wb, 'ventas_por_mes.xlsx');
+  });
+
+  setOptions(branchSelect, []);
+  setOptions(groupSelect, []);
+  applyFiltersAndRender();
+})();
+</script>
+</body>
+</html>
